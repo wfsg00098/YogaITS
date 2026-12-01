@@ -10,6 +10,9 @@ internal sealed record ColorGamutSnapshot(
     ColorGamutBackend Backend = ColorGamutBackend.Icc, bool Available = true, string DisplayIdentity = "")
 {
     public static ColorGamutSnapshot Unavailable { get; } = new(false, true, false, true, "", [], "", Backend: ColorGamutBackend.None);
+    public bool ShowHdr => AdvancedColor?.HighDynamicRangeSupported == true;
+    public bool ShowAcm => AdvancedColor is { } state && ColorBackendPolicy.CanToggleAcm(state.WideColorSupported, state.WideColorUserEnabled);
+    public bool Visible => Supported || ShowHdr || ShowAcm;
 }
 
 internal sealed class ColorGamutService : SerializedFeatureService
@@ -30,14 +33,19 @@ internal sealed class ColorGamutService : SerializedFeatureService
 
     private void Read(bool fullValidation = false)
     {
+        DisplayInfo? colorTarget = null;
+        bool displayRead = false;
         try
         {
             _factory = null;
-            _display = DisplayService.FindInternal(DisplayService.EnumerateActive());
+            var displays = DisplayService.EnumerateActive();
+            _display = DisplayService.FindInternal(displays);
+            colorTarget = _display ?? DisplayService.FindAdvancedColorTarget(displays);
+            displayRead = true;
             if (_display is null)
             {
                 _lastPanel = null;
-                Snapshot = ColorGamutSnapshot.Unavailable;
+                Snapshot = AdvancedColorOnly(colorTarget);
                 return;
             }
             var tcon = TconGamutBackend.Probe();
@@ -79,11 +87,8 @@ internal sealed class ColorGamutService : SerializedFeatureService
             var backend = ColorBackendPolicy.Select(false, _factory?.Ok == true, tcon.Absent, iccEligible);
             if (backend == ColorGamutBackend.None)
             {
-                var advanced = _display.AdvancedColor;
-                bool supported = advanced is { } state && (state.HighDynamicRangeSupported ||
-                    state.WideColorSupported || state.WideColorUserEnabled);
-                Snapshot = new(supported, true, false, false, "未知", [], "当前没有可用的色域控制能力。",
-                    advanced, ColorGamutBackend.None, DisplayIdentity: _display.DevicePath);
+                Snapshot = AdvancedColorOnly(colorTarget);
+                _lastPanel = _display.HardwareId;
                 return;
             }
             var modes = _factory!.Ok ? _cachedModes : [];
@@ -98,23 +103,38 @@ internal sealed class ColorGamutService : SerializedFeatureService
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine("Color capability read failed: " + ex.GetType().Name);
-            Snapshot = Snapshot with { Available = false, Message = "暂时无法读取色彩状态，请稍后重试。" };
+            var previous = Snapshot;
+            var current = !displayRead || (colorTarget is not null && previous.DisplayIdentity == colorTarget.DevicePath)
+                ? previous : AdvancedColorOnly(colorTarget);
+            Snapshot = current with
+            {
+                Available = false,
+                Blocked = true,
+                AdvancedColor = colorTarget?.AdvancedColor,
+                Message = "暂时无法读取色域状态，请稍后重试。"
+            };
         }
     }
+
+    private static ColorGamutSnapshot AdvancedColorOnly(DisplayInfo? display) => ColorGamutSnapshot.Unavailable with
+    {
+        AdvancedColor = display?.AdvancedColor,
+        DisplayIdentity = display?.DevicePath ?? ""
+    };
 
     public Task RefreshAsync() => RefreshAsyncCore(() => { Read(); return Task.CompletedTask; });
 
     public Task SetAdvancedColorAsync(bool hdr, bool enabled) => RunAsync(async () =>
     {
-        Read();
-        if (!Snapshot.Available || _display is null || _display.AdvancedColor is not { } state)
+        var display = DisplayService.FindAdvancedColorTarget(DisplayService.EnumerateActive());
+        if (display?.AdvancedColor is not { } state)
             throw new InvalidOperationException("当前无法读取内屏高级颜色能力，请刷新后重试。");
         bool supported = hdr ? state.HighDynamicRangeSupported : state.WideColorSupported;
         // Both switches request preferences only. HDR/power policy affects the
         // effective mode, not whether the user may submit an ACM preference.
         if (enabled && !supported)
             throw new InvalidOperationException("系统当前不允许开启该高级颜色功能。");
-        var request = DisplayService.CreateColorStateRequest(_display, hdr, enabled);
+        var request = DisplayService.CreateColorStateRequest(display, hdr, enabled);
         bool verified = false;
         try
         {
@@ -124,8 +144,9 @@ internal sealed class ColorGamutService : SerializedFeatureService
             for (int attempt = 0; attempt < 6; attempt++)
             {
                 await Task.Delay(250).ConfigureAwait(false);
-                var current = DisplayService.FindInternal(DisplayService.EnumerateActive());
-                if (current?.AdvancedColor is { } actual && current.HardwareId == _display.HardwareId &&
+                var current = DisplayService.FindAdvancedColorTarget(DisplayService.EnumerateActive());
+                if (current?.AdvancedColor is { } actual && current.AdapterId.Equals(display.AdapterId) &&
+                    current.TargetId == display.TargetId && current.DevicePath == display.DevicePath &&
                     (hdr ? actual.HighDynamicRangeUserEnabled : actual.WideColorUserEnabled) == enabled)
                 { verified = true; break; }
             }

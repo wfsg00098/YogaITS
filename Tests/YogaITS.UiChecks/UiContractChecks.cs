@@ -437,9 +437,24 @@ internal static class UiContractChecks
             () => throw new InvalidOperationException("No GPU actions in declaration checks"),
             () => throw new InvalidOperationException("No GPU actions in declaration checks"),
             _ => throw new InvalidOperationException("No task writes in declaration checks"),
-            (_, _) => throw new InvalidOperationException("No dialogs in declaration checks"), () => { }, fullWindow: full);
+            (_, _) => throw new InvalidOperationException("No dialogs in declaration checks"), () => { },
+            () => throw new InvalidOperationException("No service restarts in declaration checks"), fullWindow: full);
     private static void CheckWindowDeclarations()
     {
+        foreach (bool hdr in new[] { false, true })
+        foreach (bool acm in new[] { false, true })
+        {
+            var snapshot = ColorGamutSnapshot.Unavailable with
+            {
+                Available = false,
+                AdvancedColor = new NativeMethods.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2
+                {
+                    value = (hdr ? 1u << 4 : 0) | (acm ? 1u << 6 : 0)
+                }
+            };
+            Ensure(snapshot.ShowHdr == hdr && snapshot.ShowAcm == acm && snapshot.Visible == (hdr || acm),
+                "Advanced color controls remain visible by display capability when gamut controls are unavailable.");
+        }
         var full = CreateDeclarationWindow(true);
         var mini = CreateDeclarationWindow(false);
         try
@@ -486,9 +501,10 @@ internal static class UiContractChecks
             Ensure(miniText.Contains("性能选项") && miniText.Contains("充电选项"), "Mini window core sections missing.");
             Ensure(!miniText.Any(text => text.Contains("保持独显唤醒")), "Mini window must omit keep-awake.");
             Ensure(fullText.SkipWhile(text => text != "杂项").Where(text => !string.IsNullOrEmpty(text))
-                .Take(4).SequenceEqual(new[] { "杂项", "开机自启", "关于", "退出" }),
-                "Full-window About must sit between startup and exit in the existing miscellaneous section.");
-            Ensure(!miniText.Contains("关于"), "The mini window must keep its existing layout without About.");
+                .Take(5).SequenceEqual(new[] { "杂项", "开机自启", "关于", "重启联想热键服务", "退出" }),
+                "Startup, About, hotkey service restart and exit belong in the full-window miscellaneous section.");
+            Ensure(!miniText.Contains("重启联想热键服务") && !miniText.Contains("关于"),
+                "The mini window must omit full-window miscellaneous actions.");
             int iconOptions = Array.IndexOf(fullText, "图标选项");
             Ensure(iconOptions >= 0 && iconOptions < Array.IndexOf(fullText, "杂项") &&
                 !miniText.Contains("图标选项"),

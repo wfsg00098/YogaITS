@@ -381,6 +381,10 @@ Check(pluggedColor.HighDynamicRangeUserEnabled == batteryColor.HighDynamicRangeU
     (display with { AdvancedColor = pluggedColor }).IsBlocked, "Restored HDR blocks gamut without changing preference");
 var supportedColor = new NativeMethods.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2 { value = (1u << 4) | (1u << 6) };
 Check(supportedColor.HighDynamicRangeSupported && supportedColor.WideColorSupported, "HDR and ACM support bits");
+var displayWithoutPanelId = display with { HardwareId = null, AdvancedColor = supportedColor };
+Check(DisplayService.FindInternal([displayWithoutPanelId]) is null &&
+    DisplayService.FindAdvancedColorTarget([displayWithoutPanelId]) == displayWithoutPanelId,
+    "The internal display can report advanced color support without a calibration hardware ID");
 Check(!supportedColor.HighDynamicRangeUserEnabled && !supportedColor.WideColorUserEnabled, "Support is not enabled state");
 Check(!(display with { AdvancedColor = supportedColor }).IsBlocked, "Supported advanced color does not block SDR");
 Check(new NativeMethods.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO_2 { value = 1u << 3 }.LimitedByPolicy, "Advanced color policy flag");

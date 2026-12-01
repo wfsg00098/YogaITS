@@ -251,17 +251,17 @@ internal sealed class FeaturePanels : IDisposable
 
     private void RenderColor()
     {
-        _colorCard.Update(_color.Snapshot.Supported, body =>
+        var snapshot = _color.Snapshot;
+        _colorCard.Update(snapshot.Visible, body =>
         {
             var current = _color.Snapshot;
             if (current.AdvancedColor is { } advanced)
             {
                 var switches = new List<Button>();
-                if (advanced.HighDynamicRangeSupported)
+                if (current.ShowHdr)
                     switches.Add(_colorCard.Option("HDR", advanced.HdrActive,
-                        () => _color.SetAdvancedColorAsync(true, !advanced.HighDynamicRangeUserEnabled),
-                        advanced.HighDynamicRangeUserEnabled || advanced.HighDynamicRangeSupported));
-                if (ColorBackendPolicy.CanToggleAcm(advanced.WideColorSupported, advanced.WideColorUserEnabled))
+                        () => _color.SetAdvancedColorAsync(true, !advanced.HighDynamicRangeUserEnabled)));
+                if (current.ShowAcm)
                     // HDR and WCG are mutually exclusive effective modes. The ACM
                     // switch reflects its independent user setting, including in HDR.
                     switches.Add(_colorCard.Option("ACM 自动颜色管理", advanced.WideColorUserEnabled,
@@ -283,19 +283,19 @@ internal sealed class FeaturePanels : IDisposable
                 {
                     _colorCard.Options(body,
                         _colorCard.Option("切换色域时同时改变亮度", current.ApplyBrightness,
-                            () => _color.SetBrightnessPreferenceAsync(!current.ApplyBrightness)),
+                            () => _color.SetBrightnessPreferenceAsync(!current.ApplyBrightness), current.Available),
                         _colorCard.Option("在线恢复校色文件", false, async () =>
                         {
                             if (await ConfirmAsync("在线恢复校色文件",
                                 "在线恢复会将本机序列号发送至 Lenovo 校色服务，用于下载与验证本机内屏的工厂校色文件。是否继续？", "开始恢复"))
                                 await _color.RecoverAsync();
-                        }, isAction: true));
+                        }, current.Available, isAction: true));
                 }
             }
-            _colorCard.SetStatus(SettingsOptionText.ColorStatus(current.CurrentMode, current.Message,
-                current.AdvancedColor?.HdrActive == true,
-                current.AdvancedColor?.AcmActive == true));
-        }, _color.Snapshot.Available && _color.IsResponsive);
+            _colorCard.SetStatus(current.Backend == ColorGamutBackend.None && !advancedColorActive
+                ? current.Message : SettingsOptionText.ColorStatus(current.CurrentMode, current.Message,
+                    current.AdvancedColor?.HdrActive == true, current.AdvancedColor?.AcmActive == true));
+        }, (snapshot.Available || snapshot.ShowHdr || snapshot.ShowAcm) && _color.IsResponsive);
     }
 
     private void RenderHpd()

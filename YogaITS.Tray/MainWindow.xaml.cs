@@ -274,6 +274,7 @@ public sealed partial class MainWindow : Window
                 showInfo: (title, message) =>
                     ShowChild(new InfoWindow(title, message)),
                 exitApp: ExitApplication,
+                restartHotkeys: LenovoHotkeyService.RestartAsync,
                 fullWindow: fullWindow,
                 keepAwake: _keepAwake.Snapshot,
                 setKeepAwake: enabled => _gpuRestartRequested || _exiting

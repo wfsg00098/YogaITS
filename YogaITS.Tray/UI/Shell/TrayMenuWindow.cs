@@ -61,6 +61,7 @@ public sealed class TrayMenuWindow : Window
     private readonly Func<bool, Task<StartupTaskResult>> _setStartup;
     private readonly Action<string, string> _showInfo;
     private readonly Action _exitApp;
+    private readonly Func<Task> _restartHotkeys;
 
     private bool _nightChargeSupported;
     private bool _flipToStartSupported;
@@ -139,6 +140,7 @@ public sealed class TrayMenuWindow : Window
         Func<bool, Task<StartupTaskResult>> setStartup,
         Action<string, string> showInfo,
         Action exitApp,
+        Func<Task> restartHotkeys,
         bool fullWindow = false,
         GpuKeepAwakeSnapshot? keepAwake = null,
         Func<bool, Task<GpuKeepAwakeSnapshot>>? setKeepAwake = null)
@@ -155,6 +157,7 @@ public sealed class TrayMenuWindow : Window
         _setStartup = setStartup;
         _showInfo = showInfo;
         _exitApp = exitApp;
+        _restartHotkeys = restartHotkeys;
 
         _nightChargeSupported = nightChargeSnapshot.Supported;
         _flipToStartSupported = flipToStartSnapshot.Supported;
@@ -609,11 +612,11 @@ public sealed class TrayMenuWindow : Window
         _gpuDescription = null;
         if (nvidia)
         {
-            _restartGpuButton = CreateActionTile("重启独显设备", _restartGpu);
+            _restartGpuButton = CreateActionTile("重启独显设备", _restartGpu, gpuAction: true);
             var gpuItems = new List<UIElement>
             {
                 CreateActionTile(_fullWindow ? "结束独显占用进程" : "结束独显\n占用进程", _killGpuApps,
-                    delayBeforeActionMilliseconds: 500),
+                    gpuAction: true, delayBeforeActionMilliseconds: 500),
                 _restartGpuButton
             };
             if (_fullWindow)
@@ -656,7 +659,8 @@ public sealed class TrayMenuWindow : Window
             };
             var aboutButton = CreateOptionTile("关于", false, true, OptionTileHeightDip, ControlCenterButtonFontSize);
             aboutButton.Click += async (_, _) => await ShowAboutAsync();
-            Section("杂项", new UIElement[] { _startupVisual.Button, aboutButton, CreateExitButton() }, 3,
+            var restartHotkeysButton = CreateActionTile("重启联想热键服务", _restartHotkeys);
+            Section("杂项", new UIElement[] { _startupVisual.Button, aboutButton, restartHotkeysButton, CreateExitButton() }, 2,
                 OptionTileHeightDip, divider: false, leadingContent: _updateHost);
         }
         else stack.Children.Add(new Border
@@ -1092,13 +1096,16 @@ public sealed class TrayMenuWindow : Window
     private Button CreateActionTile(
         string text,
         Func<Task> action,
+        bool gpuAction = false,
         int delayBeforeActionMilliseconds = 0)
     {
         Button button = CreateOptionTile(text, false, isAction: true, minHeight: 62);
+        bool pending = false;
         button.Click += async (_, _) =>
         {
-            if (_updatingGpuAction || _closed) return;
-            _updatingGpuAction = true;
+            if (pending || _closed || (gpuAction && _updatingGpuAction)) return;
+            pending = true;
+            if (gpuAction) _updatingGpuAction = true;
             RefreshOptionTile(button, false, pending: true);
             try
             {
@@ -1107,10 +1114,11 @@ public sealed class TrayMenuWindow : Window
                     await Task.Delay(delayBeforeActionMilliseconds);
                 if (!_closed) await action();
             }
-            catch (Exception ex) { if (!_closed) _showInfo("独显休眠操作失败", ex.Message); }
+            catch (Exception ex) { if (!_closed) _showInfo(gpuAction ? "独显休眠操作失败" : text + "失败", ex.Message); }
             finally
             {
-                _updatingGpuAction = false;
+                pending = false;
+                if (gpuAction) _updatingGpuAction = false;
                 if (!_closed) RefreshOptionTile(button, false);
             }
         };

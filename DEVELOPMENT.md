@@ -159,7 +159,7 @@ Factory Calibration 扫描实际取得的全部 `.icc`/`.icm`，提取完整后�
 
 在线恢复先确认发送序列号，在三分钟总边界内初次下载并最多重试三次。若四次候选文件指纹一致、仍有坏文件且至少有一个好模式，可跳过坏文件；结果变化、取消、超时或全部损坏均不替换缓存。ZIP 路径、大小、展开数量及候选副本都验证后才替换 Factory。
 
-HDR 卡片和色域保护使用实际 `activeColorMode`；ACM 卡片使用独立 `wideColorUserEnabled` 设置。HDR 仅在支持时显示，只修改偏好后刷新，尊重 Windows 电池策略。ACM 独立于 HDR 操作；未知颜色状态保守阻止色域写入。实际 HDR/ACM 时隐藏 ICC/TCON 色域及 ICC 恢复/亮度联动，实际 SDR 时恢复可用操作。
+HDR 和 ACM 卡片按内屏高级颜色能力显示，色域后端及校色文件不影响这两个开关。HDR 卡片和色域保护使用实际 `activeColorMode`，ACM 卡片使用独立 `wideColorUserEnabled` 设置。HDR 只修改偏好后刷新，尊重 Windows 电池策略。实际 HDR 或 ACM 开启时隐藏 ICC/TCON 色域及 ICC 恢复和亮度联动，实际 SDR 时恢复可用操作。未知颜色状态保守阻止色域写入。
 
 ### 显卡模式与独显操作
 
@@ -261,7 +261,9 @@ GET 输入 `0x02`，调用成功即表示支持，不另加机型或能力位条
 
 ### 应用更新
 
-[Updates/](YogaITS.Tray/Services/Updates/) 在启动后延迟 3 秒、之后每 24 小时检查正式 Release。更新卡片仅在完整窗口“杂项”中，位于“开机自启、关于、退出”三列按钮上方；玻璃版的 UI选项分组在杂项之前。关于按钮复用共享卡片材质，使用绑定当前窗口的原生 `ContentDialog` 展示版本、原仓库与许可/免责说明，两种材质均适用，不在迷你窗口增加入口。普通版选择普通附件，玻璃版选择 `-lg` 附件，不自动跨构建切换；不区分材质的旧版会选择普通附件。
+[Updates/](YogaITS.Tray/Services/Updates/) 在启动后延迟 3 秒、之后每 24 小时检查正式 Release。更新卡片位于完整窗口“杂项”中四个操作卡片的上方。玻璃版的 UI选项分组在杂项之前。两种材质的关于按钮都使用绑定当前窗口的原生 `ContentDialog`，展示版本、原仓库、许可和免责说明。普通版选择普通附件，玻璃版选择 `-lg` 附件。较旧的单一构建会选择普通附件。
+
+完整窗口的“重启联想热键服务”通过 [LenovoHotkeyService](YogaITS.Tray/Services/LenovoHotkeyService.cs) 在后台操作 `LenovoFnAndFunctionKeys`。服务停止后才启动，并等待回读 `Running`。各次状态等待最长 10 秒，停止范围限于热键服务本身。 [ServiceController](https://learn.microsoft.com/dotnet/api/system.serviceprocess.servicecontroller)
 
 关于的两个网页链接通过 [DesktopLinkLauncher](YogaITS.Tray/Services/DesktopLinkLauncher.cs) 找到现有桌面 Shell 的自动化对象，由它按交互用户的默认浏览器关联打开 HTTPS；不设置 `NavigateUri`，避免从管理员/稀疏包上下文自动启动浏览器。桌面不可用或调用失败时保留对话框并显示可复制的网址，不修改默认浏览器、不强制指定浏览器，也不通过命令解释器传递地址。接口依据见微软的[桌面 Shell 启动说明](https://devblogs.microsoft.com/oldnewthing/20131118-00/?p=2643/)与 [FindWindowSW](https://learn.microsoft.com/windows/win32/api/exdisp/nf-exdisp-ishellwindows-findwindowsw)。
 

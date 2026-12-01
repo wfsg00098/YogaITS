@@ -112,6 +112,9 @@ internal static class DisplayService
     public static DisplayInfo? FindInternal(IReadOnlyList<DisplayInfo> displays) =>
         displays.FirstOrDefault(d => d.IsInternalOutput && !string.IsNullOrWhiteSpace(d.HardwareId));
 
+    internal static DisplayInfo? FindAdvancedColorTarget(IReadOnlyList<DisplayInfo> displays) =>
+        FindInternal(displays) ?? displays.FirstOrDefault(d => d.IsInternalOutput && d.AdvancedColor is not null);
+
     public static DisplayInfo? RefreshDisplayIdentity(DisplayInfo previous) =>
         EnumerateActive().FirstOrDefault(d =>
             d.AdapterId.LowPart == previous.AdapterId.LowPart &&
