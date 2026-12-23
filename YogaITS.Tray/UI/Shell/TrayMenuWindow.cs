@@ -20,6 +20,7 @@ using Windows.Graphics;
 using Windows.UI;
 using YogaITS.Tray.Services;
 using YogaITS.Tray.Services.QuickSettings;
+using YogaITS.Tray.Services.Projection;
 using YogaITS.Tray.Services.Updates;
 
 namespace YogaITS.Tray.UI.Shell;
@@ -122,7 +123,10 @@ public sealed class TrayMenuWindow : Window
         public bool IsAction { get; set; }
     }
 
-    public TrayMenuWindow(
+    internal ProjectionService Projection { get; }
+    private HardwareChoiceGroup? _projectionChoices;
+
+    internal TrayMenuWindow(
         nint ownerHwnd,
         string modelName,
         ItsCapabilitySnapshot itsCapabilities,
@@ -141,10 +145,12 @@ public sealed class TrayMenuWindow : Window
         Action<string, string> showInfo,
         Action exitApp,
         Func<Task> restartHotkeys,
+        ProjectionService projection,
         bool fullWindow = false,
         GpuKeepAwakeSnapshot? keepAwake = null,
         Func<bool, Task<GpuKeepAwakeSnapshot>>? setKeepAwake = null)
     {
+        Projection = projection;
         _fullWindow = fullWindow;
         _ownerHwnd = ownerHwnd;
         _setMode = setMode;
@@ -507,6 +513,7 @@ public sealed class TrayMenuWindow : Window
         stack.Children.Clear();
         _performanceChoices?.Dispose();
         _chargeChoicesUi?.Dispose();
+        _projectionChoices?.Dispose();
         _performanceChoices = _chargeChoicesUi = null;
         _performanceDescription = _chargeDescription = null;
         _flipToStartVisual = _startupVisual = null;
@@ -663,13 +670,19 @@ public sealed class TrayMenuWindow : Window
             Section("杂项", new UIElement[] { _startupVisual.Button, aboutButton, restartHotkeysButton, CreateExitButton() }, 2,
                 OptionTileHeightDip, divider: false, leadingContent: _updateHost);
         }
-        else stack.Children.Add(new Border
+        else
         {
-            // Reuse the sections' horizontal padding and tile-grid margins so
-            // the single exit tile aligns with the outer edges of their tiles.
-            Padding = new Thickness(4, 0, 4, 0),
-            Child = CreateTileGrid(new UIElement[] { CreateExitButton() }, 1, 28)
-        });
+            _projectionChoices = CreateHardwareChoices("投影切换", 40);
+            Section("投影切换", [_projectionChoices.View], 1, 40);
+            RefreshProjection();
+            stack.Children.Add(new Border
+            {
+                // Reuse the sections' horizontal padding and tile-grid margins so
+                // the single exit tile aligns with the outer edges of their tiles.
+                Padding = new Thickness(4, 0, 4, 0),
+                Child = CreateTileGrid(new UIElement[] { CreateExitButton() }, 1, 28)
+            });
+        }
     }
 
 #if LIQUID_GLASS
@@ -951,10 +964,21 @@ public sealed class TrayMenuWindow : Window
         Text = text, TextWrapping = TextWrapping.Wrap, Style = GetSettingsStyle("SettingsSecondaryTextStyle")
     };
 
+    internal IEnumerable<HardwareChoice> ProjectionOptions() =>
+    [
+        new(nameof(ProjectionMode.Internal), "仅电脑屏幕", () => Projection.SetAsync(ProjectionMode.Internal)),
+        new(nameof(ProjectionMode.Clone), "复制", () => Projection.SetAsync(ProjectionMode.Clone)),
+        new(nameof(ProjectionMode.Extend), "扩展", () => Projection.SetAsync(ProjectionMode.Extend)),
+        new(nameof(ProjectionMode.External), "仅第二屏幕", () => Projection.SetAsync(ProjectionMode.External))
+    ];
+
+    internal void RefreshProjection() => _projectionChoices?.Update(
+        ProjectionOptions(), Projection.Current?.ToString(), Projection.IsResponsive, 2);
+
     private HardwareChoiceGroup CreateHardwareChoices(string title, double miniHeight)
     {
         var choices = new HardwareChoiceGroup(this, title,
-            () => { RefreshPerformanceTabs(); RefreshChargeTabs(); },
+            () => { RefreshPerformanceTabs(); RefreshChargeTabs(); RefreshProjection(); },
             error => _showInfo(title + "设置失败", error.Message),
             _fullWindow ? OptionTileHeightDip : miniHeight,
             _fullWindow ? ControlCenterButtonFontSize : MiniButtonFontSize, compact: !_fullWindow);
@@ -1588,6 +1612,7 @@ public sealed class TrayMenuWindow : Window
         _iconOptions?.Dispose();
         _performanceChoices?.Dispose();
         _chargeChoicesUi?.Dispose();
+        _projectionChoices?.Dispose();
         _transientScrollBar?.Dispose();
         if (_fullWindow && _contentRoot is not null)
             _contentRoot.ActualThemeChanged -= ContentRoot_ActualThemeChanged;

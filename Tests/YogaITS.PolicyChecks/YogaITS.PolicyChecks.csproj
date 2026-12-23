@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
@@ -19,6 +20,7 @@
     <Compile Include="../../YogaITS.Tray/Services/BatteryDriverAccess.cs" Link="BatteryDriverAccess.cs" />
     <Compile Include="../../YogaITS.Tray/Services/EnergyDriver.cs" Link="EnergyDriver.cs" />
     <Compile Include="../../YogaITS.Tray/Services/AlwaysOnUsb/*.cs" Link="AlwaysOnUsb/%(Filename)%(Extension)" />
+    <Compile Include="../../YogaITS.Tray/Services/Projection/*.cs" Link="Projection/%(Filename)%(Extension)" />
     <Compile Include="../../YogaITS.Tray/Services/Updates/UpdateStaging.cs" Link="Updates/UpdateStaging.cs" />
     <Compile Include="../../YogaITS.Tray/Services/GpuKeepAwakePolicy.cs" Link="GpuKeepAwakePolicy.cs" />
     <Compile Include="../../YogaITS.Tray/Services/Updates/UpdateRelease.cs" Link="Updates/UpdateRelease.cs" />

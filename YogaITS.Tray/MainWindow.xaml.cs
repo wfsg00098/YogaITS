@@ -9,6 +9,7 @@ using YogaITS.Tray.Services.Updates;
 using YogaITS.Tray.Services.KeyboardBacklight;
 using YogaITS.Tray.Services.QuickSettings;
 using YogaITS.Tray.Services.AlwaysOnUsb;
+using YogaITS.Tray.Services.Projection;
 
 namespace YogaITS.Tray;
 
@@ -27,6 +28,7 @@ public sealed partial class MainWindow : Window
     private readonly ColorGamutService _color = new();
     private readonly ElevocService _audio = new();
     private readonly KeyboardBacklightService _keyboardBacklight = new();
+    private readonly ProjectionService _projection = new();
     private readonly AlwaysOnUsbService _alwaysOnUsb = new();
     private readonly GpuKeepAwakeService _keepAwake = new();
     private bool _gpuInitializationComplete;
@@ -84,6 +86,7 @@ public sealed partial class MainWindow : Window
                 _trayMenuWindow?.RefreshPowerSource();
                 _controlCenterWindow?.RefreshPowerSource();
             });
+            _systemEvents.DisplayChanged += () => _ = _projection.RefreshAsync();
             _systemEvents.DisplayChanged += () => DispatcherQueue.TryEnqueue(ScheduleColorRefresh);
             _systemEvents.AppearanceChanged += () => DispatcherQueue.TryEnqueue(() =>
             {
@@ -115,6 +118,12 @@ public sealed partial class MainWindow : Window
         _ = _audio.RefreshAsync();
         _keyboardBacklight.Changed += () => DispatcherQueue.TryEnqueue(() => _featurePanels?.Render());
         _ = _keyboardBacklight.RefreshAsync();
+        _projection.Changed += () => DispatcherQueue.TryEnqueue(() =>
+        {
+            _trayMenuWindow?.RefreshProjection();
+            _featurePanels?.RenderProjection();
+        });
+        _ = _projection.RefreshAsync();
         _alwaysOnUsb.Changed += () => DispatcherQueue.TryEnqueue(() => _featurePanels?.Render());
         _ = _alwaysOnUsb.RefreshAsync();
         _updates.Changed += () => DispatcherQueue.TryEnqueue(RefreshUpdateCard);
@@ -275,6 +284,7 @@ public sealed partial class MainWindow : Window
                     ShowChild(new InfoWindow(title, message)),
                 exitApp: ExitApplication,
                 restartHotkeys: LenovoHotkeyService.RestartAsync,
+                projection: _projection,
                 fullWindow: fullWindow,
                 keepAwake: _keepAwake.Snapshot,
                 setKeepAwake: enabled => _gpuRestartRequested || _exiting
@@ -320,7 +330,11 @@ public sealed partial class MainWindow : Window
             // Once the cached UI is already visible, read the dynamic states as
             // one background refresh batch. When complete, apply them to the
             // still-open menu in place.
-            if (!fullWindow) _ = RefreshCoreAsync();
+            if (!fullWindow)
+            {
+                _ = _projection.RefreshAsync();
+                _ = RefreshCoreAsync();
+            }
         }
         catch (Exception ex)
         {
@@ -336,7 +350,7 @@ public sealed partial class MainWindow : Window
         _controlCenterRefreshing = true;
         try
         {
-            await Task.WhenAll(RefreshCoreAsync(), _gpu.RefreshAsync(), _hpd.RefreshAsync(),
+            await Task.WhenAll(RefreshCoreAsync(), _projection.RefreshAsync(), _gpu.RefreshAsync(), _hpd.RefreshAsync(),
                 _color.RefreshAsync(), _audio.RefreshAsync(), _keyboardBacklight.RefreshAsync(), _alwaysOnUsb.RefreshAsync());
         }
         catch (Exception ex)
@@ -665,7 +679,7 @@ public sealed partial class MainWindow : Window
         try
         {
             await Task.WhenAll(_keepAwake.DisposeAsync().AsTask(), _gpu.DisposeAsync().AsTask(), _hpd.DisposeAsync().AsTask(),
-                _color.DisposeAsync().AsTask(), _audio.DisposeAsync().AsTask(), _keyboardBacklight.DisposeAsync().AsTask(), _alwaysOnUsb.DisposeAsync().AsTask(), _itsActions.DisposeAsync().AsTask(),
+                _projection.DisposeAsync().AsTask(), _color.DisposeAsync().AsTask(), _audio.DisposeAsync().AsTask(), _keyboardBacklight.DisposeAsync().AsTask(), _alwaysOnUsb.DisposeAsync().AsTask(), _itsActions.DisposeAsync().AsTask(),
                 _chargeActions.DisposeAsync().AsTask(), _flipActions.DisposeAsync().AsTask(),
                 _startupActions.DisposeAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(10));
         }

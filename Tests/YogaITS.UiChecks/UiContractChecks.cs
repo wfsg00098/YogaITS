@@ -100,7 +100,7 @@ internal static class UiContractChecks
         Console.WriteLine("UI contract: hardware adapter");
         await CheckHardwareAdapterAsync();
         Console.WriteLine("UI contract: window declarations");
-        CheckWindowDeclarations();
+        await CheckWindowDeclarationsAsync();
         await CheckAlwaysOnUsbPanelAsync();
         await CheckAboutLinksAsync();
         Console.WriteLine("PASS: shared UI contract; confirmed readback, disable, dynamic remove/add/reorder, host lifecycle, native fallback, real hardware adapter, compile-time renderer isolation. No visible UI, capture or hardware started.");
@@ -438,8 +438,8 @@ internal static class UiContractChecks
             () => throw new InvalidOperationException("No GPU actions in declaration checks"),
             _ => throw new InvalidOperationException("No task writes in declaration checks"),
             (_, _) => throw new InvalidOperationException("No dialogs in declaration checks"), () => { },
-            () => throw new InvalidOperationException("No service restarts in declaration checks"), fullWindow: full);
-    private static void CheckWindowDeclarations()
+            () => throw new InvalidOperationException("No service restarts in declaration checks"), projection: new((_, _) => YogaITS.Tray.Services.Projection.ProjectionMode.Extend, (_, _) => throw new InvalidOperationException()), fullWindow: full);
+    private static async Task CheckWindowDeclarationsAsync()
     {
         foreach (bool hdr in new[] { false, true })
         foreach (bool acm in new[] { false, true })
@@ -465,6 +465,12 @@ internal static class UiContractChecks
                 "The control center must already have portrait bounds before content is shown.");
             Ensure(mini.AppWindow.Size.Width < mini.AppWindow.Size.Height,
                 "The mini window must already have compact portrait bounds before material initialization and activation.");
+            var miniLabels = TextIn((DependencyObject)mini.Content).ToList();
+            Ensure(miniLabels.IndexOf("独显控制") >= 0 && miniLabels.IndexOf("投影切换") > miniLabels.IndexOf("独显控制")
+                && miniLabels.IndexOf("退出") > miniLabels.IndexOf("投影切换"), "Mini projection follows GPU controls before exit.");
+            await mini.Projection.RefreshAsync();
+            mini.RefreshProjection();
+            CheckProjectionPresentation(mini.Content, 2);
             var miniBounds = mini.AppWindow.Size;
             var miniClient = mini.AppWindow.ClientSize;
             var miniRoot = (FrameworkElement)mini.Content;
@@ -486,7 +492,7 @@ internal static class UiContractChecks
                 var root = (FrameworkElement)mini.Content;
                 root.Arrange(new Windows.Foundation.Rect(0, 0, width, height));
                 var buttons = Tree(root).OfType<Button>().Where(button => button.ActualWidth > 0 && button.ActualHeight > 0).ToArray();
-                Ensure(buttons.Length == 11, "Every performance, charge, GPU and exit button must be laid out in the mini window.");
+                Ensure(buttons.Length == 15, "Every performance, charge, GPU, projection and exit button must be laid out in the mini window.");
                 foreach (var button in buttons)
                 {
                     var bounds = button.TransformToVisual(root).TransformBounds(new Windows.Foundation.Rect(0, 0, button.ActualWidth, button.ActualHeight));
@@ -529,6 +535,20 @@ internal static class UiContractChecks
         finally { mini.Close(); full.Close(); }
     }
 
+    private static void CheckProjectionPresentation(DependencyObject root, int columns)
+    {
+        var group = Tree(root).OfType<OptionGroupPresentation>().Single(item => TextIn(item).Contains("仅电脑屏幕"));
+        var grid = group.Children.OfType<Grid>().Single(item => item.GetType() == typeof(Grid));
+        var cards = Tree(grid).OfType<Button>().ToArray();
+        Ensure(grid.ColumnDefinitions.Count == columns && cards.Length == 4 &&
+            cards.Single(card => AutomationProperties.GetItemStatus(card) == "已选中") == cards[2],
+            "Projection cards must select the confirmed extended desktop.");
+#if LIQUID_GLASS
+        Ensure(group.Children.OfType<GlassOptionBar>().Single().SelectedIndex == 2,
+            "Projection glass capsule must match the native cards.");
+#endif
+    }
+
     private static void CheckIconPlacementPresentation(TrayMenuWindow window)
     {
         var presentation = Tree(window.Content).OfType<OptionGroupPresentation>()
@@ -567,6 +587,13 @@ internal static class UiContractChecks
         {
             using var panels = new FeaturePanels(window, gpu, hpd, color, audio, keyboard, usb);
             var groups = window.AdditionalSections.Children;
+            Ensure(TextIn(groups[0]).Contains("显卡工作模式") && TextIn(groups[1]).Contains("投影切换"),
+                "Projection must follow GPU mode even when GPU mode is hidden.");
+            await window.Projection.RefreshAsync();
+            panels.RenderProjection();
+            CheckProjectionPresentation(groups[1], 4);
+            Ensure(new[] { "仅电脑屏幕", "复制", "扩展", "仅第二屏幕" }.All(TextIn(groups[1]).Contains),
+                "Projection exposes all four Windows modes.");
             var keyboardView = (FrameworkElement)groups[groups.Count - 2];
             var usbView = (FrameworkElement)groups[groups.Count - 1];
             Ensure(TextIn(keyboardView).Contains("键盘背光") && TextIn(usbView).Contains("Always-On USB"),

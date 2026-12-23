@@ -16,6 +16,7 @@ internal sealed class FeaturePanels : IDisposable
 {
     private readonly LenovoGpuWorkingModeService _gpu;
     private readonly FeatureCard _gpuCard = new("显卡工作模式");
+    private readonly FeatureCard _projectionCard = new("投影切换");
     private readonly HpdService _hpd;
     private readonly FeatureCard _wakeCard = new("唤醒和睡眠");
     private readonly FeatureCard _videoCard = new("播放和暂停");
@@ -51,6 +52,7 @@ internal sealed class FeaturePanels : IDisposable
         var host = window.AdditionalSections;
         _host = host;
         host.Children.Add(_gpuCard.View);
+        host.Children.Add(_projectionCard.View);
         host.Children.Add(_wakeCard.View);
         host.Children.Add(_videoCard.View);
         host.Children.Add(_colorCard.View);
@@ -79,11 +81,24 @@ internal sealed class FeaturePanels : IDisposable
                 gpu.Available && _gpu.IsResponsive, 3);
             _gpuCard.SetStatus(_gpu.StatusMessage);
         }, gpu.Available && _gpu.IsResponsive, unavailableMessage: _gpu.StatusMessage);
+        RenderProjection();
         RenderHpd();
         RenderColor();
         RenderAudio();
         RenderKeyboardBacklight();
         RenderAlwaysOnUsb();
+    }
+
+    internal void RenderProjection()
+    {
+        if (_closed) return;
+        var projection = _window.Projection;
+        _projectionCard.Update(true, body =>
+        {
+            Choices(_projectionCard, body, "projection", "投影切换", _window.ProjectionOptions(),
+                projection.Current?.ToString(), projection.IsResponsive, 4);
+            _projectionCard.SetStatus("");
+        }, projection.IsResponsive);
     }
 
     private async Task SelectGpuPreferenceAsync(GpuWorkingMode mode)
@@ -100,7 +115,7 @@ internal sealed class FeaturePanels : IDisposable
         _closed = true;
         foreach (var choices in _choices.Values) choices.Dispose();
         _choices.Clear();
-        foreach (var card in new[] { _gpuCard, _wakeCard, _videoCard, _colorCard, _micCard, _speakerCard, _voiceCard, _keyboardBacklightCard, _alwaysOnUsbCard })
+        foreach (var card in new[] { _gpuCard, _projectionCard, _wakeCard, _videoCard, _colorCard, _micCard, _speakerCard, _voiceCard, _keyboardBacklightCard, _alwaysOnUsbCard })
             card.Dispose();
     }
 
