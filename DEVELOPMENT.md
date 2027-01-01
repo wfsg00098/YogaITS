@@ -1,6 +1,6 @@
 # 开发与维护
 
-用户使用说明见 [README.md](README.md)。本文以仓库内的项目、源码和脚本为准，涵盖克隆、构建、验证、发布及维护；所有命令均在仓库根目录的 **Windows PowerShell 7** 中执行。
+本文对应 [VERSION](VERSION) 中的 **6.5** 系列。用户使用说明见 [README.md](README.md)。除非另有说明，请在 Windows 上使用 **PowerShell 7**，从仓库根目录运行命令。
 
 ## 仓库结构
 
@@ -11,6 +11,9 @@
 | [Services/Color/](YogaITS.Tray/Services/Color/)、[Elevoc/](YogaITS.Tray/Services/Elevoc/)、[Hpd/](YogaITS.Tray/Services/Hpd/) | 色彩、音频降噪/声纹、人员感知后端。 |
 | [Services/GpuMode/](YogaITS.Tray/Services/GpuMode/)、[KeyboardBacklight/](YogaITS.Tray/Services/KeyboardBacklight/) | 显卡工作模式、键盘背光协议与能力检测。 |
 | [Services/AlwaysOnUsb/](YogaITS.Tray/Services/AlwaysOnUsb/)、[EnergyDriver.cs](YogaITS.Tray/Services/EnergyDriver.cs) | Always-On USB 三态读写，与充电功能共用的 EnergyDrv 设备访问。 |
+| [Services/Projection/](YogaITS.Tray/Services/Projection/) | 查询 Windows 显示拓扑、切换投影模式，并向两个窗口提供实际状态。 |
+| [Services/Touch/](YogaITS.Tray/Services/Touch/) | 内置 HID 识别、精密触摸板开关、触控屏节点启停和状态监听。 |
+| [Services/QuickSettings/](YogaITS.Tray/Services/QuickSettings/) | 快速设置入口、原生桥接组件和图标恢复。 |
 | [UI/](YogaITS.Tray/UI/) | `Shell` 窗口、`Controls` 共享控件、`Features` 功能分组、`Layout` 排版、`Animation` 动效、`Accessibility` 无障碍、`Presentation` 材质适配。 |
 | [UI/Glass/](YogaITS.Tray/UI/Glass/) | 玻璃控件、物理动效、shader、背景、捕获、运行时、设置和窗口输入；普通版整体排除此目录。 |
 | [Build/](YogaITS.Tray/Build/)、[CaptureIdentity/](YogaITS.Tray/CaptureIdentity/) | 两种构建的依赖/清单，以及玻璃版稀疏包身份。 |
@@ -79,6 +82,7 @@ Start-Process (Join-Path $directory 'YogaITS.Tray.exe') -WorkingDirectory $direc
 | [ReleaseVersionChecks.ps1](Tests/ReleaseVersionChecks.ps1) | 版本系列、UTC 时间、SHA 和包名。 |
 | [DistributionChecks.ps1](Tests/DistributionChecks.ps1) | SHA-256 已知向量、清单路径与编码、重复生成及源文件变化。 |
 | [YogaITS.PolicyChecks](Tests/YogaITS.PolicyChecks/) | 真实生产策略、ABI、并发/超时、更新竞速、ZIP 安全、安装回滚、助手身份和发布程序集。使用模拟后端、临时目录及测试自建进程。 |
+| [ProjectionChecks.cs](Tests/YogaITS.PolicyChecks/ProjectionChecks.cs)、[TouchChecks.cs](Tests/YogaITS.PolicyChecks/TouchChecks.cs) | 随策略检查运行。模拟投影拓扑、独立开关组合、禁用节点识别、快速连点及写入失败后的状态恢复。 |
 | [YogaITS.UiPolicyChecks](Tests/YogaITS.UiPolicyChecks/) | DPI、布局、选择/手势、玻璃物理、捕获生命周期、图标身份和窗口缩放状态。部分检查创建不显示的 HWND。 |
 | [UiContractChecks.ps1](Tests/UiContractChecks.ps1) | 重编译同一套 UI 为隔离宿主，验证控件、布局及构建边界；玻璃版另起进程，在不激活的屏幕外窗口验证真实 XAML/Composition 连接、能力后到及资源恢复。不捕获屏幕或初始化硬件服务。 |
 | [IdentityIconChecks.ps1](Tests/IdentityIconChecks.ps1) | 玻璃版图标透明度、资源索引、身份版本；不注册包。 |
@@ -176,7 +180,7 @@ HDR 和 ACM 卡片按内屏高级颜色能力显示，色域后端及校色文�
 
 ### 投影切换
 
-[ProjectionService](YogaITS.Tray/Services/Projection/ProjectionService.cs) 在两个窗口间共享串行队列。窗口打开、完整窗口获焦或显示配置变化时刷新。通过 Windows CCD 查询活动路径，结合显示源、桌面原点及目标匹配的数据库拓扑识别模式。无法判断时不选中任何选项。此功能独立于 NVIDIA 和联想显卡模式能力。
+[ProjectionService](YogaITS.Tray/Services/Projection/ProjectionService.cs) 在两个窗口间共享串行队列。窗口打开、完整窗口获焦或显示配置变化时刷新。完整窗口在显卡工作模式后按一行四列排列，迷你窗口在独显控制后按两行两列排列。通过 Windows CCD 查询活动路径，结合显示源、桌面原点及目标匹配的数据库拓扑识别模式。无法判断时不选中任何选项。此功能独立于 NVIDIA 和联想显卡模式能力。
 
 切换前重读，目标相同时跳过写入。其余情况仅调用一次 `SetDisplayConfig`，由 Windows 选用已保存的拓扑配置。成功后有限回读，失败后也重新查询并保留原始错误。验证时用 Win+P 和外屏插拔检查两个窗口的选中项，再切换 WinUI 3 和液态玻璃，确认卡片与导轨显示同一模式。
 
@@ -218,11 +222,11 @@ GET 输入 `0x02`，调用成功即表示支持，不另加机型或能力位条
 
 ### 触摸控制
 
-[Touch](YogaITS.Tray/Services/Touch/) 只接入完整窗口，在 Always-On USB 下方提供两个独立按钮。使用 Configuration Manager 枚举在场 HID 集合（含已禁用节点），按 Usage Page 0x0D 的 0x05 和 0x04 分别识别触摸板、手指触控。结合父总线、ACPI 位置和移除属性确认内置归属。若无法确认唯一目标，保留禁用态并说明原因。
+[Touch](YogaITS.Tray/Services/Touch/) 只接入完整窗口。[FeaturePanels.RenderTouch](YogaITS.Tray/UI/Features/FeaturePanels.cs) 在 Always-On USB 与开盖开机之间使用两张独立卡片。两种材质都允许同时选中或同时关闭。使用 Configuration Manager 枚举在场 HID 集合（含已禁用节点），按 Usage Page 0x0D 的 0x05 和 0x04 分别识别触摸板、手指触控。结合父总线、ACPI 位置和移除属性确认内置归属。若无法确认唯一目标，保留禁用态并说明原因。
 
-- 触摸板读取 Windows 精密触摸板首选项，区分用户开关和临时暂停。切换前再次读取，仅在目标不同时发送一次 [Ctrl+Win+F24](https://learn.microsoft.com/windows-hardware/design/component-guidelines/touchpad-enable-or-disable-toggle-button)。系统设置变化和 Fn 热键可触发刷新。若设备管理器已禁用触摸板，需先在那里启用。
+- 触摸板在切换前重读 Windows 开关，仅在目标不同时发送一次 [Ctrl+Win+F24](https://learn.microsoft.com/windows-hardware/design/component-guidelines/touchpad-enable-or-disable-toggle-button)。优先通过 `SPI_GETTOUCHPADPARAMETERS` 区分启用与活动状态，接口不可用时读取当前用户的 `PrecisionTouchPad\Status\Enabled`。完整窗口打开期间，[TouchpadWatcher](YogaITS.Tray/Services/Touch/TouchpadWatcher.cs) 监听该注册表项，接收 Fn 热键等引起的状态变化。若设备管理器已禁用触摸板，需先在那里启用。
 - 触控屏只对手指集合调用 [CM_Disable_DevNode](https://learn.microsoft.com/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_disable_devnode) 的持久禁用选项或 CM_Enable_DevNode。仅将带故障标记的问题码 22 识别为关闭。
-- 两项分别排队，写入后有限重枚举，核对实例及目标状态。窗口获焦、系统恢复和设备变化触发只读刷新。Trace 记录候选、调用结果和回读，应用不另存输入偏好。
+- 每项独立使用 [TouchControl](YogaITS.Tray/Services/Touch/TouchControl.cs) 串行读写。操作中仅禁用对应按钮，写入前重新识别设备，写入后按 [ReadbackPolicy](YogaITS.Tray/Services/ReadbackPolicy.cs) 有限重枚举，核对实例和目标状态。窗口获焦、系统恢复和设备变化触发只读刷新。Trace 记录候选、调用结果和回读，应用不另存输入偏好。
 
 ### 音频与声纹
 
@@ -276,7 +280,7 @@ GET 输入 `0x02`，调用成功即表示支持，不另加机型或能力位条
 
 ### 应用更新
 
-[Updates/](YogaITS.Tray/Services/Updates/) 在启动后延迟 3 秒、之后每 24 小时检查正式 Release。更新卡片位于完整窗口“杂项”中四个操作卡片的上方。玻璃版的 UI选项分组在杂项之前。两种材质的关于按钮都使用绑定当前窗口的原生 `ContentDialog`，展示版本、原仓库、许可和免责说明。普通版选择普通附件，玻璃版选择 `-lg` 附件。较旧的单一构建会选择普通附件。
+[Updates/](YogaITS.Tray/Services/Updates/) 在启动后延迟 3 秒、之后每 24 小时检查正式 Release。更新卡片位于完整窗口“杂项”中四个操作卡片的上方。两版的「图标选项」都紧邻「杂项」上方，玻璃版在「图标选项」前另有「UI选项」。两种材质的关于按钮都使用绑定当前窗口的原生 `ContentDialog`，展示版本、原仓库、许可和免责说明。普通版选择普通附件，玻璃版选择 `-lg` 附件。较旧的单一构建会选择普通附件。
 
 完整窗口的“重启联想热键服务”通过 [LenovoHotkeyService](YogaITS.Tray/Services/LenovoHotkeyService.cs) 在后台操作 `LenovoFnAndFunctionKeys`。服务停止后才启动，并等待回读 `Running`。各次状态等待最长 10 秒，停止范围限于热键服务本身。 [ServiceController](https://learn.microsoft.com/dotnet/api/system.serviceprocess.servicecontroller)
 
@@ -318,7 +322,7 @@ SHA256SUMS.txt
 
 | 位置 | 内容 |
 | --- | --- |
-| `%LOCALAPPDATA%\YogaITS\settings.json` | 显卡偏好、保活、色域亮度联动及玻璃 UI 设置；两版共用。 |
+| `%LOCALAPPDATA%\YogaITS\settings.json` | 显卡偏好、保活、色域亮度联动、图标入口和玻璃 UI 设置。两版共用。投影和触摸开关由 Windows 管理。 |
 | `%LOCALAPPDATA%\YogaITS\ColorCalibration\Factory\` | 验证后的工厂 ICC/ICM 缓存。 |
 | `%LOCALAPPDATA%\YogaITS\Backgrounds\` | 托管静态背景图像。 |
 | `%LOCALAPPDATA%\YogaITS\Updates\` | 更新包、计划、备份及完成标记。 |
@@ -329,8 +333,9 @@ SHA256SUMS.txt
 
 - **无法启动**：检查 x64 .NET 10、普通版系统运行时、完整 PRI/DLL、UAC，以及是否仍运行另一版本。先使用标准构建脚本重建，不混入另一构建的 DLL。
 - **功能不见或禁用**：核对驱动、服务、当前端点、供电、显示模式；区分不支持与读取失败，用仓库内只读诊断收集状态，不通过试写确认。
+- **触摸控制不可用**：运行上方 `--touch-only`。检查各项的 `Present`、`Enabled` 和 `Detail`。若无法确认内置归属，断开外接触摸设备后复查。禁用的触控屏应保留恢复按钮，未知状态应显示原因。反馈前隐去设备实例路径。
 - **玻璃身份或透明桌面不可用**：先选择原生/壁纸/静态背景；需要手工准备身份时，在已发布的玻璃目录运行 `Start-YogaITS.ps1 -RegisterOnly`。松散身份注册需要系统允许开发者模式，脚本不会替用户更改此设置。
-- **迁移/卸载**：先关闭自启并退出，保留数据目录可保留偏好。若要清理玻璃版自身的稀疏身份，可使用下列命令；不删除微软运行时或其他应用。
+- **迁移/卸载**：按需恢复触摸输入，关闭自启并退出。删除数据目录不会重置 Windows 投影或触摸开关。若要清理玻璃版自身的稀疏身份，可使用下列命令；不删除微软运行时或其他应用。
 
 ```powershell
 Get-AppxPackage -Name YogaITS | Where-Object Publisher -eq 'CN=YogaITS' | Remove-AppxPackage
@@ -347,10 +352,19 @@ Get-AppxPackage -Name YogaITS | Where-Object Publisher -eq 'CN=YogaITS' | Remove
 | Yoga Pro 16 IPH11 的既有功能 | 5.2 全功能回归通过，包含启动/UAC、单实例与托盘、原生窗口/无障碍/DPI/触屏、性能与充电、显卡、人员感知、色彩、音频/声纹、后台刷新及息屏暂停/亮屏恢复保活。 |
 | 键盘背光 | Yoga Pro 16 IPH11 实机通过；其他同协议机型仍需对应功能实测。 |
 | 显卡模式更新 | Yoga Pro 16 IPH11、小新 Pro 14 IRH8 通过，包含实际模式与偏好分离的路径。 |
+| 6.4 投影切换 | Yoga Pro 16 IPH11 只读查询返回「仅第二屏幕」。实际切换、Win+P 和显示器热插拔联动待实测。 |
 | 6.5 触摸控制 | Yoga Pro 16 IPH11 只读探测通过，两个设备均识别为开启。四种组合、重启恢复、外接设备及手写笔隔离、Fn 同步、睡眠唤醒和错误恢复仍待实测。 |
 | 6.0 玻璃窗口缩放 | 2026-10-26 用户确认四边缩放、按住拖动及松开后停止的修复通过。 |
 
-既有硬件验证不自动覆盖后续界面/后端修改。6.0 双构建的完整功能组合仍需逐项回归；构建、模拟和隐藏窗口检查不能代替实机验收。建议回归顺序：启动/窗口/输入 → 能力显隐及读写确认 → 电源/显示器/耳机切换 → 声纹取消/设备变化 → 更新安装/失败回滚 → 退出及后台助手释放。记录机型、程序版本、前提和观察结果，不使用仓库外测试版本作为当前代码的验收依据。
+### 6.5 回归清单
+
+提交 `e76dda8a` 的普通版和玻璃版均通过构建、发布包校验、触摸控制模拟检查及隐藏窗口检查。实机复测时记录机型、构建号、材质、前提和观察结果。缺少外设时将该场景标为未测。
+
+1. 确认完整窗口中的触摸控制位置和迷你窗口的功能范围，切换两种材质，检查投影选中项和触摸按钮状态。
+2. 覆盖触摸板与触控屏的四种组合。分别用 Fn、Windows 设置和设备管理器修改状态，确认重新打开窗口时没有反向写入。
+3. 禁用触控屏后重启，确认仍显示关闭且可以恢复。检查键盘、外接鼠标、触摸显示器、画面、亮度和手写笔。
+4. 复测睡眠唤醒、快速连点、拒绝访问和设备失联。检查失败提示、状态回读和其他按钮可用性。
+5. 复测电源、显示器与音频设备变化、声纹取消、更新与回滚，退出后检查助手释放情况。
 
 ## 第三方组件与许可
 

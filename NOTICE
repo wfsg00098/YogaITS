@@ -1,6 +1,8 @@
 YogaITS / Yoga控制中心
 Copyright (c) 2026, wfsg00098 and YogaITS contributors
 Project: https://github.com/wfsg00098/YogaITS
+For the version, build flavor and source commit, see build-flavor.json
+in the release directory.
 
 YogaITS original code is licensed under the BSD 3-Clause License in LICENSE.
 Redistributions must retain the required copyright, license, and disclaimer
@@ -26,6 +28,10 @@ release assets from this repository. The original project's tests, support,
 and any statements about compatibility do not certify third-party changes.
 Any support or warranty offered by a distributor is that distributor's own
 offer, not an undertaking by the original authors or contributors.
+
+Projection changes may interrupt display output. Touch controls can disable
+both the touchpad and the touchscreen. Touchscreen disablement persists
+across restarts. Restore the desired input settings before uninstalling.
 
 Hardware and system operations may interrupt applications or displays, cause
 system instability, or result in data loss or hardware problems. Validation

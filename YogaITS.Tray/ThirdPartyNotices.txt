@@ -8,6 +8,10 @@ source paths and SHA-256 checksums of the accompanying unmodified documents.
 Some records describe SDK deployment prerequisites or dependency aliases, not
 additional bundled products. No warranty or endorsement is implied.
 
+Windows display configuration, precision touchpad settings, and device
+management use system APIs supplied by Windows. YogaITS does not bundle
+a display or touch input driver.
+
 COMMON COMPONENTS
 
 Microsoft Windows App SDK / WinUI 3 / Windows SDK .NET projections
