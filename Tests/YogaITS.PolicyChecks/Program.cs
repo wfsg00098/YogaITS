@@ -659,6 +659,7 @@ checks += await OptimizationChecks.RunAsync();
 checks += await KeyboardBacklightChecks.RunAsync();
 checks += await AlwaysOnUsbChecks.RunAsync();
 checks += await ProjectionChecks.RunAsync();
+checks += await TouchChecks.RunAsync();
 checks += await GpuModeChecks.RunAsync();
 int gpuRestartIndex = Array.IndexOf(args, "--gpu-restart-executable");
 checks += await GpuDeviceRestartChecks.RunAsync(gpuRestartIndex >= 0 ? args[gpuRestartIndex + 1] : null);

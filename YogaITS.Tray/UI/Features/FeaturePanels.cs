@@ -9,6 +9,7 @@ using YogaITS.Tray.Services.Elevoc;
 using Microsoft.UI.Xaml;
 using YogaITS.Tray.Services.KeyboardBacklight;
 using YogaITS.Tray.Services.AlwaysOnUsb;
+using YogaITS.Tray.Services.Touch;
 
 namespace YogaITS.Tray.UI.Features;
 
@@ -31,6 +32,8 @@ internal sealed class FeaturePanels : IDisposable
     private readonly FeatureCard _voiceCard = new("声纹管理");
     private readonly KeyboardBacklightService _keyboardBacklight;
     private readonly FeatureCard _keyboardBacklightCard = new("键盘背光");
+    private readonly TouchControl[] _touch;
+    private readonly FeatureCard _touchCard = new("触摸控制");
     private readonly AlwaysOnUsbService _alwaysOnUsb;
     private readonly FeatureCard _alwaysOnUsbCard = new("Always-On USB");
     private bool _voiceStartPending;
@@ -40,7 +43,8 @@ internal sealed class FeaturePanels : IDisposable
     private bool _closed;
 
     public FeaturePanels(TrayMenuWindow window, LenovoGpuWorkingModeService gpu, HpdService hpd, ColorGamutService color,
-        ElevocService audio, KeyboardBacklightService keyboardBacklight, AlwaysOnUsbService alwaysOnUsb)
+        ElevocService audio, KeyboardBacklightService keyboardBacklight, AlwaysOnUsbService alwaysOnUsb,
+        TouchControl pad, TouchControl screen)
     {
         _gpu = gpu;
         _hpd = hpd;
@@ -48,6 +52,7 @@ internal sealed class FeaturePanels : IDisposable
         _audio = audio;
         _keyboardBacklight = keyboardBacklight;
         _alwaysOnUsb = alwaysOnUsb;
+        _touch = [pad, screen];
         _window = window;
         var host = window.AdditionalSections;
         _host = host;
@@ -61,6 +66,7 @@ internal sealed class FeaturePanels : IDisposable
         host.Children.Add(_voiceCard.View);
         host.Children.Add(_keyboardBacklightCard.View);
         host.Children.Add(_alwaysOnUsbCard.View);
+        host.Children.Add(_touchCard.View);
         Render();
     }
 
@@ -87,6 +93,7 @@ internal sealed class FeaturePanels : IDisposable
         RenderAudio();
         RenderKeyboardBacklight();
         RenderAlwaysOnUsb();
+        RenderTouch();
     }
 
     internal void RenderProjection()
@@ -115,7 +122,7 @@ internal sealed class FeaturePanels : IDisposable
         _closed = true;
         foreach (var choices in _choices.Values) choices.Dispose();
         _choices.Clear();
-        foreach (var card in new[] { _gpuCard, _projectionCard, _wakeCard, _videoCard, _colorCard, _micCard, _speakerCard, _voiceCard, _keyboardBacklightCard, _alwaysOnUsbCard })
+        foreach (var card in new[] { _gpuCard, _projectionCard, _wakeCard, _videoCard, _colorCard, _micCard, _speakerCard, _voiceCard, _keyboardBacklightCard, _alwaysOnUsbCard, _touchCard })
             card.Dispose();
     }
 
@@ -161,6 +168,38 @@ internal sealed class FeaturePanels : IDisposable
                     AlwaysOnUsbMode.Always => "always", _ => null }, available, 3);
             _alwaysOnUsbCard.SetStatus("");
         }, available);
+    }
+
+    internal void RenderTouch()
+    {
+        if (_closed) return;
+        var controls = _touch.Where(control => control.State.Present || !control.IsResponsive).ToArray();
+        _touchCard.Update(controls.Length != 0, body =>
+        {
+            if (controls.Length == 0) return;
+            _touchCard.Options(body, controls.Select(control =>
+            {
+                var enabled = control.State.Enabled;
+                return _touchCard.Option(control.Label, enabled == true,
+                    () => SetTouchAsync(control, enabled != true),
+                    enabled.HasValue && !control.Busy, keepInteractive: true);
+            }).ToArray());
+            foreach (var control in controls)
+            {
+                string detail = control.IsResponsive ? control.State.Detail : "设备响应超时。";
+                if (detail.Length > 0) _touchCard.Note(body, $"{control.Label}：{detail}");
+            }
+        });
+    }
+
+    private async Task SetTouchAsync(TouchControl control, bool enabled)
+    {
+        _touchCard.SetStatus("");
+        try { await control.SetAsync(enabled); }
+        catch (Exception error)
+        {
+            if (!_closed) _touchCard.SetStatus($"{control.Label}：{error.Message}", announce: true);
+        }
     }
 
     private void RenderAudio()

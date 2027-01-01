@@ -1,5 +1,6 @@
 using System.Security.Principal;
 using YogaITS.Tray.Services;
+using YogaITS.Tray.Services.Touch;
 using YogaITS.Tray.Services.Color;
 using YogaITS.Tray.Services.Elevoc;
 using YogaITS.Tray.Services.Hpd;
@@ -17,6 +18,16 @@ internal static class Program
 
     private static async Task RunProbeAsync(string[] args)
     {
+        if (args.Contains("--touch-only"))
+        {
+            foreach (var kind in Enum.GetValues<TouchKind>())
+            {
+                await using var control = new TouchControl(kind);
+                await control.RefreshAsync();
+                Console.WriteLine($"{kind}: {control.State}");
+            }
+            return;
+        }
         if (args.Contains("--its-only"))
         {
             var machine = LenovoMachineInfoHelper.Read();

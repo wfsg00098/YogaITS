@@ -108,9 +108,10 @@ dotnet run --project .\Tests\YogaITS.PolicyChecks -c Release -- --gpu-process-tr
 ```powershell
 dotnet run --project .\Tests\YogaITS.ReadOnlyProbe -c Release
 dotnet run --project .\Tests\YogaITS.ReadOnlyProbe -c Release -- --its-only
+dotnet run --project .\Tests\YogaITS.ReadOnlyProbe -c Release -- --touch-only
 ```
 
-默认读取显卡、人员感知、色彩及音频能力，不执行显卡偏好初始化、不切换模式、不录音或下载；TCON 读取会临时打开 SPB 会话。`--its-only` 仅读取 ITS 状态。可选 `--check-calibration-http` 会向 Lenovo 发送本机序列号并查询元数据，默认不执行，不下载校色包。拒绝访问不能视为设备不支持，诊断输出不能替代设置与回读的实机测试。
+默认读取显卡、人员感知、色彩及音频能力，不执行显卡偏好初始化、不切换模式、不录音或下载；TCON 读取会临时打开 SPB 会话。`--its-only` 仅读取 ITS 状态。`--touch-only` 仅读取触摸板与触控屏状态。可选 `--check-calibration-http` 会向 Lenovo 发送本机序列号并查询元数据，默认不执行，不下载校色包。拒绝访问不能视为设备不支持，诊断输出不能替代设置与回读的实机测试。
 
 ## 架构与状态规则
 
@@ -214,6 +215,14 @@ GET 输入 `0x02`，调用成功即表示支持，不另加机型或能力位条
 每次写入前重新 GET，再发送两条命令，随后立即回读；最多读取 10 次，间隔 50 ms，不重发 SET。仅发布实际回读状态，未确认目标则报告失败。设备按 LLT 的 `FILE_READ_DATA | FILE_WRITE_DATA`、共享读写权限打开；与充电功能复用 [EnergyDriver.cs](YogaITS.Tray/Services/EnergyDriver.cs) 和整笔事务的串行锁，键盘背光保持原有独立访问协议。
 
 启动、完整窗口获焦及操作时读取，不保存偏好、不设定时器。初次 GET 失败隐藏分组，已确认能力后的临时失败保留分组但禁用；明确设备消失或接口不支持时隐藏。完整窗口中位于键盘背光之后、开盖开机之前，普通版与玻璃版共用选择和回读逻辑。无硬件策略检查覆盖命令顺序、字节序、回读重试/失败、串行及设备恢复；新增硬件功能尚待实机验收。
+
+### 触摸控制
+
+[Touch](YogaITS.Tray/Services/Touch/) 只接入完整窗口，在 Always-On USB 下方提供两个独立按钮。使用 Configuration Manager 枚举在场 HID 集合（含已禁用节点），按 Usage Page 0x0D 的 0x05 和 0x04 分别识别触摸板、手指触控。结合父总线、ACPI 位置和移除属性确认内置归属。若无法确认唯一目标，保留禁用态并说明原因。
+
+- 触摸板读取 Windows 精密触摸板首选项，区分用户开关和临时暂停。切换前再次读取，仅在目标不同时发送一次 [Ctrl+Win+F24](https://learn.microsoft.com/windows-hardware/design/component-guidelines/touchpad-enable-or-disable-toggle-button)。系统设置变化和 Fn 热键可触发刷新。若设备管理器已禁用触摸板，需先在那里启用。
+- 触控屏只对手指集合调用 [CM_Disable_DevNode](https://learn.microsoft.com/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_disable_devnode) 的持久禁用选项或 CM_Enable_DevNode。仅将带故障标记的问题码 22 识别为关闭。
+- 两项分别排队，写入后有限重枚举，核对实例及目标状态。窗口获焦、系统恢复和设备变化触发只读刷新。Trace 记录候选、调用结果和回读，应用不另存输入偏好。
 
 ### 音频与声纹
 
@@ -338,6 +347,7 @@ Get-AppxPackage -Name YogaITS | Where-Object Publisher -eq 'CN=YogaITS' | Remove
 | Yoga Pro 16 IPH11 的既有功能 | 5.2 全功能回归通过，包含启动/UAC、单实例与托盘、原生窗口/无障碍/DPI/触屏、性能与充电、显卡、人员感知、色彩、音频/声纹、后台刷新及息屏暂停/亮屏恢复保活。 |
 | 键盘背光 | Yoga Pro 16 IPH11 实机通过；其他同协议机型仍需对应功能实测。 |
 | 显卡模式更新 | Yoga Pro 16 IPH11、小新 Pro 14 IRH8 通过，包含实际模式与偏好分离的路径。 |
+| 6.5 触摸控制 | Yoga Pro 16 IPH11 只读探测通过，两个设备均识别为开启。四种组合、重启恢复、外接设备及手写笔隔离、Fn 同步、睡眠唤醒和错误恢复仍待实测。 |
 | 6.0 玻璃窗口缩放 | 2026-10-26 用户确认四边缩放、按住拖动及松开后停止的修复通过。 |
 
 既有硬件验证不自动覆盖后续界面/后端修改。6.0 双构建的完整功能组合仍需逐项回归；构建、模拟和隐藏窗口检查不能代替实机验收。建议回归顺序：启动/窗口/输入 → 能力显隐及读写确认 → 电源/显示器/耳机切换 → 声纹取消/设备变化 → 更新安装/失败回滚 → 退出及后台助手释放。记录机型、程序版本、前提和观察结果，不使用仓库外测试版本作为当前代码的验收依据。

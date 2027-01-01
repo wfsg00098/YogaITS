@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using YogaITS.Tray.Services;
 using YogaITS.Tray.Services.AlwaysOnUsb;
+using YogaITS.Tray.Services.Touch;
 using YogaITS.Tray.Services.KeyboardBacklight;
 using YogaITS.Tray.Services.QuickSettings;
 using YogaITS.Tray.Services.Hpd;
@@ -505,6 +506,7 @@ internal static class UiContractChecks
             Ensure(full.Title == "Yoga控制中心" && mini.Title == "Yoga控制中心", "Both windows must retain application branding.");
             Ensure(fullText.Contains("性能选项") && fullText.Contains("充电设置"), "Full window core sections missing.");
             Ensure(miniText.Contains("性能选项") && miniText.Contains("充电选项"), "Mini window core sections missing.");
+            Ensure(!miniText.Contains("触摸控制"), "Touch controls are exclusive to the full window.");
             Ensure(!miniText.Any(text => text.Contains("保持独显唤醒")), "Mini window must omit keep-awake.");
             Ensure(fullText.SkipWhile(text => text != "杂项").Where(text => !string.IsNullOrEmpty(text))
                 .Take(5).SequenceEqual(new[] { "杂项", "开机自启", "关于", "重启联想热键服务", "退出" }),
@@ -577,6 +579,9 @@ internal static class UiContractChecks
         bool fail = false;
         await using var usb = new AlwaysOnUsbService(new(() => new AlwaysOnUsbUiDevice(() =>
             fail ? throw new IOException("temporary read failure") : raw)));
+        bool padOn = true;
+        await using var pad = new TouchControl(TouchKind.Pad, () => new(new(true, padOn), "pad", value => padOn = value));
+        await using var screen = new TouchControl(TouchKind.Screen, () => new(new(true, false), "screen"));
         await using var keyboard = new KeyboardBacklightService();
         await using var gpu = new LenovoGpuWorkingModeService(new LenovoGpuModeBackend(), GpuWorkingMode.Default, _ => { });
         await using var hpd = new HpdService();
@@ -585,7 +590,7 @@ internal static class UiContractChecks
         var window = CreateDeclarationWindow(true);
         try
         {
-            using var panels = new FeaturePanels(window, gpu, hpd, color, audio, keyboard, usb);
+            using var panels = new FeaturePanels(window, gpu, hpd, color, audio, keyboard, usb, pad, screen);
             var groups = window.AdditionalSections.Children;
             Ensure(TextIn(groups[0]).Contains("显卡工作模式") && TextIn(groups[1]).Contains("投影切换"),
                 "Projection must follow GPU mode even when GPU mode is hidden.");
@@ -594,13 +599,30 @@ internal static class UiContractChecks
             CheckProjectionPresentation(groups[1], 4);
             Ensure(new[] { "仅电脑屏幕", "复制", "扩展", "仅第二屏幕" }.All(TextIn(groups[1]).Contains),
                 "Projection exposes all four Windows modes.");
-            var keyboardView = (FrameworkElement)groups[groups.Count - 2];
-            var usbView = (FrameworkElement)groups[groups.Count - 1];
+            var keyboardView = (FrameworkElement)groups[groups.Count - 3];
+            var usbView = (FrameworkElement)groups[groups.Count - 2];
+            var touchView = (FrameworkElement)groups[groups.Count - 1];
+            Ensure(touchView.Visibility == Visibility.Collapsed, "No touch devices means no touch section.");
+            await pad.RefreshAsync();
+            await screen.RefreshAsync();
+            panels.RenderTouch();
+            var tiles = Tree(touchView).OfType<Button>().ToArray();
+            Ensure(tiles.Length == 2 && tiles.All(button => button.IsEnabled) &&
+                AutomationProperties.GetName(tiles[0]).Contains("触摸板") &&
+                AutomationProperties.GetName(tiles[1]).Contains("触控屏") &&
+                AutomationProperties.GetItemStatus(tiles[0]) == "已选中" &&
+                AutomationProperties.GetItemStatus(tiles[1]) == "未选中",
+                "Touch controls must be independent buttons, including recovery of disabled devices.");
+            await pad.SetAsync(false);
+            panels.RenderTouch();
+            Ensure(tiles.All(button => AutomationProperties.GetItemStatus(button) == "未选中"),
+                "Both touch controls can be off.");
             Ensure(TextIn(keyboardView).Contains("键盘背光") && TextIn(usbView).Contains("Always-On USB"),
                 "Always-On USB must immediately follow keyboard backlight in additional sections.");
             Ensure(usbView.Visibility == Visibility.Collapsed, "Unsupported USB must start hidden without writing a probe.");
             var sectionTitles = TextIn((DependencyObject)window.Content).ToArray();
-            Ensure(Array.IndexOf(sectionTitles, "Always-On USB") < Array.IndexOf(sectionTitles, "开盖开机"),
+            Ensure(Array.IndexOf(sectionTitles, "Always-On USB") < Array.IndexOf(sectionTitles, "触摸控制") &&
+                Array.IndexOf(sectionTitles, "触摸控制") < Array.IndexOf(sectionTitles, "开盖开机"),
                 "Always-On USB must precede lid-open startup.");
             await usb.RefreshAsync();
             panels.Render();

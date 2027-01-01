@@ -9,6 +9,7 @@ using YogaITS.Tray.Services.Updates;
 using YogaITS.Tray.Services.KeyboardBacklight;
 using YogaITS.Tray.Services.QuickSettings;
 using YogaITS.Tray.Services.AlwaysOnUsb;
+using YogaITS.Tray.Services.Touch;
 using YogaITS.Tray.Services.Projection;
 
 namespace YogaITS.Tray;
@@ -29,6 +30,9 @@ public sealed partial class MainWindow : Window
     private readonly ElevocService _audio = new();
     private readonly KeyboardBacklightService _keyboardBacklight = new();
     private readonly ProjectionService _projection = new();
+    private TouchpadWatcher? _touchpadWatcher;
+    private readonly TouchControl _pad = new(TouchKind.Pad);
+    private readonly TouchControl _screen = new(TouchKind.Screen);
     private readonly AlwaysOnUsbService _alwaysOnUsb = new();
     private readonly GpuKeepAwakeService _keepAwake = new();
     private bool _gpuInitializationComplete;
@@ -87,9 +91,16 @@ public sealed partial class MainWindow : Window
                 _controlCenterWindow?.RefreshPowerSource();
             });
             _systemEvents.DisplayChanged += () => _ = _projection.RefreshAsync();
+            // DisplayChanged also covers resume and DBT_DEVNODES_CHANGED.
+            _systemEvents.DisplayChanged += () =>
+            {
+                _ = _pad.RefreshAsync();
+                _ = _screen.RefreshAsync();
+            };
             _systemEvents.DisplayChanged += () => DispatcherQueue.TryEnqueue(ScheduleColorRefresh);
             _systemEvents.AppearanceChanged += () => DispatcherQueue.TryEnqueue(() =>
             {
+                _ = _pad.RefreshAsync();
                 _trayMenuWindow?.RefreshAppearance();
                 _controlCenterWindow?.RefreshAppearance();
             });
@@ -126,6 +137,11 @@ public sealed partial class MainWindow : Window
         _ = _projection.RefreshAsync();
         _alwaysOnUsb.Changed += () => DispatcherQueue.TryEnqueue(() => _featurePanels?.Render());
         _ = _alwaysOnUsb.RefreshAsync();
+        foreach (var control in new[] { _pad, _screen })
+        {
+            control.Changed += () => DispatcherQueue.TryEnqueue(() => _featurePanels?.RenderTouch());
+            _ = control.RefreshAsync();
+        }
         _updates.Changed += () => DispatcherQueue.TryEnqueue(RefreshUpdateCard);
         _ = InitializeCoreAsync();
     }
@@ -294,9 +310,10 @@ public sealed partial class MainWindow : Window
             if (fullWindow)
             {
                 _controlCenterWindow = menu;
+                _touchpadWatcher = new(() => _ = _pad.RefreshAsync());
                 RefreshIconOptions();
                 RefreshUpdateCard();
-                _featurePanels = new FeaturePanels(menu, _gpu, _hpd, _color, _audio, _keyboardBacklight, _alwaysOnUsb);
+                _featurePanels = new FeaturePanels(menu, _gpu, _hpd, _color, _audio, _keyboardBacklight, _alwaysOnUsb, _pad, _screen);
                 bool active = false;
                 menu.Activated += (_, args) =>
                 {
@@ -316,6 +333,8 @@ public sealed partial class MainWindow : Window
                 if (ReferenceEquals(_controlCenterWindow, menu))
                 {
                     _controlCenterWindow = null;
+                    _touchpadWatcher?.Dispose();
+                    _touchpadWatcher = null;
                     _featurePanels?.Dispose();
                     _featurePanels = null;
                     _audio.CancelRegistration();
@@ -351,7 +370,8 @@ public sealed partial class MainWindow : Window
         try
         {
             await Task.WhenAll(RefreshCoreAsync(), _projection.RefreshAsync(), _gpu.RefreshAsync(), _hpd.RefreshAsync(),
-                _color.RefreshAsync(), _audio.RefreshAsync(), _keyboardBacklight.RefreshAsync(), _alwaysOnUsb.RefreshAsync());
+                _color.RefreshAsync(), _audio.RefreshAsync(), _keyboardBacklight.RefreshAsync(), _alwaysOnUsb.RefreshAsync(),
+                _pad.RefreshAsync(), _screen.RefreshAsync());
         }
         catch (Exception ex)
         {
@@ -674,12 +694,15 @@ public sealed partial class MainWindow : Window
         _audio.CancelRegistration();
         _color.CancelPendingOperations();
         _updates.Dispose();
+        _touchpadWatcher?.Dispose();
+        _touchpadWatcher = null;
         _systemEvents?.Dispose();
         _systemEvents = null;
         try
         {
             await Task.WhenAll(_keepAwake.DisposeAsync().AsTask(), _gpu.DisposeAsync().AsTask(), _hpd.DisposeAsync().AsTask(),
                 _projection.DisposeAsync().AsTask(), _color.DisposeAsync().AsTask(), _audio.DisposeAsync().AsTask(), _keyboardBacklight.DisposeAsync().AsTask(), _alwaysOnUsb.DisposeAsync().AsTask(), _itsActions.DisposeAsync().AsTask(),
+                _pad.DisposeAsync().AsTask(), _screen.DisposeAsync().AsTask(),
                 _chargeActions.DisposeAsync().AsTask(), _flipActions.DisposeAsync().AsTask(),
                 _startupActions.DisposeAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(10));
         }
